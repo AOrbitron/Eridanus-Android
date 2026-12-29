@@ -9,20 +9,71 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import com.eridanus.assistant.R
-import com.eridanus.assistant.data.ConfigManager
-import com.eridanus.assistant.databinding.ActivityMainBinding
-import com.eridanus.assistant.net.EridanusApiClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import com.eridanus.assistant.service.FloatingWindowService
-import kotlinx.coroutines.launch
+import com.eridanus.assistant.ui.components.AppSession
+import com.eridanus.assistant.ui.components.ImageLightboxDialog
+import com.eridanus.assistant.ui.screens.CliWorkbenchScreen
+import com.eridanus.assistant.ui.screens.ConfigCenterScreen
+import com.eridanus.assistant.ui.screens.ConsoleHubScreen
+import com.eridanus.assistant.ui.screens.DashboardScreen
+import com.eridanus.assistant.ui.screens.DatabasesScreen
+import com.eridanus.assistant.ui.screens.FunctionsScreen
+import com.eridanus.assistant.ui.screens.LoginScreen
+import com.eridanus.assistant.ui.screens.LogsScreen
+import com.eridanus.assistant.ui.screens.MasterChatScreen
+import com.eridanus.assistant.ui.screens.MfaceScreen
+import com.eridanus.assistant.ui.screens.ModelsScreen
+import com.eridanus.assistant.ui.screens.OpsScreen
+import com.eridanus.assistant.ui.screens.PersonasScreen
+import com.eridanus.assistant.ui.screens.QZoneScreen
+import com.eridanus.assistant.ui.screens.SandboxScreen
+import com.eridanus.assistant.ui.screens.SchedulesScreen
+import com.eridanus.assistant.ui.screens.SecuritySetupScreen
+import com.eridanus.assistant.ui.screens.SettingsScreen
+import com.eridanus.assistant.ui.screens.UsersScreen
+import com.eridanus.assistant.ui.screens.WebQQScreen
+import com.eridanus.assistant.ui.theme.EridanusColorsCurrent
+import com.eridanus.assistant.ui.theme.EridanusTheme
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
-    private lateinit var binding: ActivityMainBinding
-    private lateinit var configManager: ConfigManager
+    private lateinit var appSession: AppSession
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -30,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             startFloatingService(result.resultCode, result.data!!)
         } else {
-            Toast.makeText(this, "\u672a\u6388\u4e88\u5f55\u5c4f\u622a\u5c4f\u6743\u9650\uff0c\u4ec5\u542f\u7528\u60ac\u6d6e\u5bf9\u8bdd", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "未授予截屏权限，仅启用悬浮球入口", Toast.LENGTH_SHORT).show()
             startFloatingService(0, null)
         }
     }
@@ -41,110 +92,46 @@ class MainActivity : AppCompatActivity() {
         if (checkOverlayPermission()) {
             requestMediaProjectionPermission()
         } else {
-            Toast.makeText(this, "\u8bf7\u6388\u4e88\u60ac\u6d6e\u7a97\u6743\u9650\u4ee5\u6b63\u5e38\u4f7f\u7528\u60ac\u6d6e\u529f\u80fd", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请授予悬浮窗权限以启用屏幕助理", Toast.LENGTH_SHORT).show()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        enableEdgeToEdge()
 
-        configManager = ConfigManager(this)
+        appSession = AppSession(
+            context = this,
+            onRequestStartFloating = { requestStartFloatingFlow() },
+            onRequestStopFloating = { stopFloatingService() }
+        )
 
-        // 动态读取当前版本号
-        try {
-            val pInfo = packageManager.getPackageInfo(packageName, 0)
-            binding.tvAppTitle.text = "Eridanus \u52a9\u7406 v${pInfo.versionName}"
-        } catch (_: Exception) {
-            binding.tvAppTitle.text = "Eridanus \u52a9\u7406 v1.1.0"
-        }
-
-        // 回显配置
-        binding.etServerUrl.setText(configManager.serverUrl)
-        binding.etAuthToken.setText(configManager.authToken)
-        binding.etBindQq.setText(configManager.bindQqId.toString())
-        binding.etBotName.setText(configManager.botName)
-
-        updateServiceStatus()
-
-        // 测试连接按钮
-        binding.btnTestConn.setOnClickListener {
-            saveCurrentConfig()
-            val apiClient = EridanusApiClient(configManager.serverUrl, configManager.authToken)
-            binding.tvStatus.text = "\u6b63\u5728\u6d4b\u8bd5\u8fde\u63a5..."
-            lifecycleScope.launch {
-                try {
-                    val res = apiClient.checkStatus()
-                    if (res.isSuccess) {
-                        val status = res.getOrNull()
-                        val botState = if (status?.botConnected == true) "Eridanus \u5df2\u8fde\u63a5" else "\u7b49\u5f85 Eridanus \u63a5\u5165"
-                        val count = status?.activeClients ?: 0
-                        binding.tvStatus.text = "\u2705 \u8fde\u63a5\u6210\u529f!\nBot\u72b6\u6001: " + botState + "\n\u5728\u7ebf\u5ba2\u6237\u7aef\u6570: " + count
-                    } else {
-                        val errMsg = res.exceptionOrNull()?.message ?: "\u8fde\u63a5\u5931\u8d25"
-                        binding.tvStatus.text = "\u274c \u8fde\u63a5\u5931\u8d25: " + errMsg
-                    }
-                } catch (t: Throwable) {
-                    binding.tvStatus.text = "\u274c \u53d1\u751f\u5f02\u5e38: " + (t.message ?: "")
-                }
-            }
-        }
-
-        // 恢复默认配置
-        binding.btnResetConfig.setOnClickListener {
-            configManager.clearConfig()
-            binding.etServerUrl.setText("")
-            binding.etAuthToken.setText("")
-            binding.etBindQq.setText("1840094972")
-            binding.etBotName.setText("Eridanus")
-            binding.tvStatus.text = "\u72b6\u6001: \u914d\u7f6e\u5df2\u6e05\u7a7a"
-            Toast.makeText(this, "\u5df2\u6062\u590d\u9ed8\u8ba4\u914d\u7f6e", Toast.LENGTH_SHORT).show()
-        }
-
-        // 切换悬浮窗
-        binding.btnToggleFloating.setOnClickListener {
-            saveCurrentConfig()
-            if (configManager.isFloatingRunning) {
-                stopFloatingService()
-            } else {
-                if (!checkOverlayPermission()) {
-                    requestOverlayPermission()
-                } else {
-                    requestMediaProjectionPermission()
-                }
-            }
-        }
-
-        // 打开聊天界面
-        binding.btnOpenChat.setOnClickListener {
-            saveCurrentConfig()
-            try {
-                val intent = Intent(this, ChatActivity::class.java)
-                startActivity(intent)
-            } catch (t: Throwable) {
-                Toast.makeText(this, "\u6253\u5f00\u804a\u5929\u5931\u8d25: " + (t.message ?: ""), Toast.LENGTH_SHORT).show()
+        setContent {
+            EridanusTheme(themeMode = appSession.themeMode) {
+                EridanusRootApp(session = appSession)
             }
         }
     }
 
-    private fun saveCurrentConfig() {
-        val url = binding.etServerUrl.text?.toString()?.trim() ?: ""
-        val token = binding.etAuthToken.text?.toString()?.trim() ?: ""
-        val qqStr = binding.etBindQq.text?.toString()?.trim() ?: ""
-        val botNameStr = binding.etBotName.text?.toString()?.trim() ?: ""
-        if (url.isNotEmpty()) configManager.serverUrl = url
-        configManager.authToken = token
-        if (qqStr.isNotEmpty()) configManager.bindQqId = qqStr.toLongOrNull() ?: 1840094972L
-        if (botNameStr.isNotEmpty()) configManager.botName = botNameStr
+    override fun onResume() {
+        super.onResume()
+        if (::appSession.isInitialized) {
+            appSession.floatingRunning = appSession.config.isFloatingRunning
+        }
+    }
+
+    private fun requestStartFloatingFlow() {
+        if (!checkOverlayPermission()) {
+            requestOverlayPermission()
+        } else {
+            requestMediaProjectionPermission()
+        }
     }
 
     private fun checkOverlayPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(this)
-        } else {
-            true
-        }
+        } else true
     }
 
     private fun requestOverlayPermission() {
@@ -152,11 +139,11 @@ class MainActivity : AppCompatActivity() {
             try {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + packageName)
+                    Uri.parse("package:$packageName")
                 )
                 overlayPermissionLauncher.launch(intent)
-            } catch (e: Exception) {
-                Toast.makeText(this, "\u65e0\u6cd5\u81ea\u52a8\u6253\u5f00\u60ac\u6d6e\u7a97\u6743\u9650\u8bbe\u7f6e\uff0c\u8bf7\u5728\u7cfb\u7edf\u8bbe\u7f6e\u4e2d\u624b\u52a8\u5f00\u542f", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "请前往系统设置手动开启悬浮窗权限", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -165,8 +152,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mediaProjectionLauncher.launch(mpManager.createScreenCaptureIntent())
-        } catch (e: Exception) {
-            Toast.makeText(this, "\u65e0\u6cd5\u542f\u52a8\u5f55\u5c4f\u8bf7\u6c42: " + (e.message ?: ""), Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
             startFloatingService(0, null)
         }
     }
@@ -185,12 +171,12 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startService(intent)
             }
-            configManager.isFloatingRunning = true
-            updateServiceStatus()
-            Toast.makeText(this, "\u60ac\u6d6e\u7403\u5df2\u542f\u52a8\uff0c\u53ef\u5207\u6362\u5230\u5176\u4ed6 App \u4f7f\u7528", Toast.LENGTH_SHORT).show()
+            appSession.config.isFloatingRunning = true
+            appSession.floatingRunning = true
+            appSession.showToast("悬浮球已启动，可切换到其他应用识屏")
             moveTaskToBack(true)
         } catch (e: Exception) {
-            Toast.makeText(this, "\u542f\u52a8\u60ac\u6d6e\u670d\u52a1\u5931\u8d25: " + (e.message ?: ""), Toast.LENGTH_LONG).show()
+            appSession.showToast("启动悬浮服务失败: ${e.message}")
         }
     }
 
@@ -200,28 +186,138 @@ class MainActivity : AppCompatActivity() {
                 action = FloatingWindowService.ACTION_STOP
             }
             startService(intent)
-            configManager.isFloatingRunning = false
-            updateServiceStatus()
-            Toast.makeText(this, "\u60ac\u6d6e\u670d\u52a1\u5df2\u505c\u6b62", Toast.LENGTH_SHORT).show()
+            appSession.config.isFloatingRunning = false
+            appSession.floatingRunning = false
+            appSession.showToast("悬浮助理已停止")
         } catch (e: Exception) {
-            Toast.makeText(this, "\u505c\u6b62\u60ac\u6d6e\u670d\u52a1\u5931\u8d25: " + (e.message ?: ""), Toast.LENGTH_SHORT).show()
+            appSession.showToast("停止失败: ${e.message}")
         }
     }
+}
 
-    private fun updateServiceStatus() {
-        if (configManager.isFloatingRunning) {
-            binding.btnToggleFloating.text = "\u505c\u6b62\u5c4f\u5e55\u60ac\u6d6e\u7403"
-            binding.btnToggleFloating.setBackgroundColor(0xFFB00020.toInt())
-            binding.tvStatus.text = "\u72b6\u6001: \u60ac\u6d6e\u7403\u8fd0\u884c\u4e2d"
-        } else {
-            binding.btnToggleFloating.text = "\u5f00\u542f\u5c4f\u5e55\u60ac\u6d6e\u7403"
-            binding.btnToggleFloating.setBackgroundColor(getColor(R.color.primary))
-            binding.tvStatus.text = "\u72b6\u6001: \u672a\u8fd0\u884c"
-        }
+private data class BottomTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val PRIMARY_TABS = listOf(
+    BottomTab("dashboard", "总览", Icons.Default.Dashboard),
+    BottomTab("chat", "对话", Icons.Default.ChatBubble),
+    BottomTab("webqq", "WebQQ", Icons.Default.Forum),
+    BottomTab("cli", "CLI", Icons.Default.Terminal),
+    BottomTab("hub", "控制台", Icons.Default.GridView)
+)
+
+@Composable
+private fun EridanusRootApp(session: AppSession) {
+    val c = EridanusColorsCurrent
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        session.verifyExistingSession()
     }
 
-    override fun onResume() {
-        super.onResume()
-        updateServiceStatus()
+    LaunchedEffect(session.snackbarMessage) {
+        val msg = session.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        session.clearToast()
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
+        when {
+            !session.authChecked -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = c.ink)
+                }
+            }
+            !session.authenticated -> {
+                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { pad ->
+                    Box(modifier = Modifier.padding(pad)) {
+                        LoginScreen(session = session)
+                    }
+                }
+            }
+            session.mustChangePassword -> {
+                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { pad ->
+                    Box(modifier = Modifier.padding(pad)) {
+                        SecuritySetupScreen(session = session)
+                    }
+                }
+            }
+            else -> {
+                val navController = rememberNavController()
+                val backStack by navController.currentBackStackEntryAsState()
+                val currentRoute = backStack?.destination?.route ?: "dashboard"
+                val showBottomBar = PRIMARY_TABS.any { it.route == currentRoute }
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize().statusBarsPadding(),
+                    containerColor = c.bg,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        if (showBottomBar) {
+                            NavigationBar(containerColor = c.card) {
+                                PRIMARY_TABS.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = currentRoute == tab.route,
+                                        onClick = {
+                                            navController.navigate(tab.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                        label = { Text(tab.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    NavHost(
+                        navController = navController,
+                        startDestination = "dashboard",
+                        modifier = Modifier.fillMaxSize().padding(innerPadding)
+                    ) {
+                        composable("dashboard") {
+                            DashboardScreen(session = session, onNavigate = { navController.navigate(it) })
+                        }
+                        composable("chat") { MasterChatScreen(session = session) }
+                        composable("webqq") { WebQQScreen(session = session) }
+                        composable("cli") { CliWorkbenchScreen(session = session) }
+                        composable("hub") {
+                            ConsoleHubScreen(session = session, onNavigate = { navController.navigate(it) })
+                        }
+                        composable("config") { ConfigCenterScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("ops") { OpsScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("models") { ModelsScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("personas") { PersonasScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("functions") { FunctionsScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("sandbox") { SandboxScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("mface") { MfaceScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("logs") { LogsScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("databases") { DatabasesScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("users") { UsersScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("schedules") { SchedulesScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("qzone") { QZoneScreen(session = session, onBack = { navController.popBackStack() }) }
+                        composable("settings") { SettingsScreen(session = session, onBack = { navController.popBackStack() }) }
+                    }
+                }
+            }
+        }
+
+        // Global QQ-style pinch-to-zoom image viewer + lossless save to gallery
+        session.lightboxPayload?.let { payload ->
+            ImageLightboxDialog(
+                payload = payload,
+                apiClient = session.api,
+                onDismiss = { session.closeImage() },
+                onToast = { session.showToast(it) }
+            )
+        }
     }
 }

@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -21,7 +20,12 @@ import android.os.IBinder
 import android.util.Base64
 import android.util.DisplayMetrics
 import android.util.Log
-import android.view.*
+import android.view.ContextThemeWrapper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -34,12 +38,20 @@ import com.eridanus.assistant.net.EridanusApiClient
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.*
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 class FloatingWindowService : Service() {
 
@@ -85,8 +97,14 @@ class FloatingWindowService : Service() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         configManager = ConfigManager(this)
-        apiClient = EridanusApiClient(configManager.serverUrl, configManager.authToken)
-        mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        apiClient = EridanusApiClient(
+            serverBaseUrl = configManager.serverUrl,
+            sessionToken = configManager.sessionToken,
+            staticAuthToken = configManager.authToken,
+            allowInsecureSsl = configManager.allowInsecureSsl
+        )
+        mediaProjectionManager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -107,6 +125,7 @@ class FloatingWindowService : Service() {
         }
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        @Suppress("DEPRECATION")
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
 
         if (resultCode != 0 && resultData != null && mediaProjection == null) {
@@ -118,7 +137,11 @@ class FloatingWindowService : Service() {
             }
         }
 
-        apiClient.updateBaseUrl(configManager.serverUrl)
+        apiClient.updateConfig(
+            newUrl = configManager.serverUrl,
+            newSessionToken = configManager.sessionToken,
+            newStaticAuthToken = configManager.authToken
+        )
         initFloatingViews()
         configManager.isFloatingRunning = true
         return START_STICKY
@@ -155,9 +178,9 @@ class FloatingWindowService : Service() {
 
     @SuppressLint("ClickableViewAccessibility", "InflateParams")
     private fun initFloatingViews() {
-        val layoutInflater = LayoutInflater.from(this)
+        val themedContext = ContextThemeWrapper(this, R.style.Theme_EridanusAssistant)
+        val layoutInflater = LayoutInflater.from(themedContext)
 
-        // 1. 初始化悬浮球
         if (floatingBallView == null) {
             floatingBallView = layoutInflater.inflate(R.layout.layout_floating_ball, null)
             val ballSize = (56 * resources.displayMetrics.density).toInt()
@@ -166,8 +189,8 @@ class FloatingWindowService : Service() {
                 ballSize,
                 getLayoutType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
@@ -194,20 +217,16 @@ class FloatingWindowService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (event.rawX - initialTouchX).toInt()
                         val dy = (event.rawY - initialTouchY).toInt()
-                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-                            isMoving = true
-                        }
+                        if (abs(dx) > 10 || abs(dy) > 10) isMoving = true
                         ballLayoutParams?.x = initialX + dx
                         ballLayoutParams?.y = initialY + dy
                         try {
                             windowManager.updateViewLayout(floatingBallView, ballLayoutParams)
-                        } catch (e: Exception) {}
+                        } catch (_: Exception) {}
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!isMoving) {
-                            toggleDialogCard()
-                        }
+                        if (!isMoving) toggleDialogCard()
                         true
                     }
                     else -> false
@@ -221,7 +240,6 @@ class FloatingWindowService : Service() {
             }
         }
 
-        // 2. 初始化结果卡片窗口
         if (dialogCardView == null) {
             dialogCardView = layoutInflater.inflate(R.layout.layout_floating_dialog, null)
             dialogLayoutParams = WindowManager.LayoutParams(
@@ -229,14 +247,14 @@ class FloatingWindowService : Service() {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 getLayoutType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.CENTER
             }
 
             val tvTitle = dialogCardView?.findViewById<TextView>(R.id.tvTitle)
-            tvTitle?.text = "${configManager.botName} \u52a9\u7406"
+            tvTitle?.text = "${configManager.botName} 屏幕助理"
 
             dialogCardView?.findViewById<ImageView>(R.id.ivClose)?.setOnClickListener {
                 hideDialogCard()
@@ -250,7 +268,7 @@ class FloatingWindowService : Service() {
             switchAuto?.setOnCheckedChangeListener { _, isChecked ->
                 isAutoPilotEnabled = isChecked
                 if (isChecked) {
-                    Toast.makeText(this, "\u5df2\u5f00\u542f\u4e3b\u52a8\u611f\u77e5\u6a21\u5f0f\uff0c\u6bcf\u96944\u79d2\u81ea\u52a8\u611f\u77e5\u5c4f\u5e55\u53d8\u5316", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已开启主动感知，每 4 秒自动识别屏幕变化", Toast.LENGTH_SHORT).show()
                     startAutoPilotMode()
                 } else {
                     stopAutoPilotMode()
@@ -282,7 +300,7 @@ class FloatingWindowService : Service() {
             card.visibility = View.VISIBLE
             try {
                 windowManager.updateViewLayout(card, dialogLayoutParams)
-            } catch (e: Exception) {}
+            } catch (_: Exception) {}
         }
     }
 
@@ -349,7 +367,7 @@ class FloatingWindowService : Service() {
 
             if (!isAuto) {
                 showDialogCard()
-                tvResult?.text = "\u6b63\u5728\u611f\u77e5\u5c4f\u5e55\u5185\u5bb9\uff0c\u52a9\u7406\u5206\u6790\u4e2d..."
+                tvResult?.text = "正在感知屏幕内容，助理分析中..."
                 pbLoading?.visibility = View.VISIBLE
             }
 
@@ -357,26 +375,22 @@ class FloatingWindowService : Service() {
                 val bitmap = captureCurrentBitmap()
                 if (bitmap == null) {
                     if (!isAuto) {
-                        tvResult?.text = "\u672a\u83b7\u53d6\u5230\u5c4f\u5e55\u753b\u9762\uff0c\u8bf7\u786e\u8ba4\u5f55\u5c4f\u622a\u5c4f\u6743\u9650\u662f\u5426\u5df2\u6388\u4e88"
+                        tvResult?.text = "未获取到屏幕画面，请确认录屏截屏权限是否已授予"
                         pbLoading?.visibility = View.GONE
                     }
                     isAnalyzing = false
                     return@launch
                 }
 
-                // 本地 OCR 初筛
-                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                // Offline Chinese + Latin ML Kit OCR pre-scan
+                val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
                 val inputImage = InputImage.fromBitmap(bitmap, 0)
 
                 val recognizedText = withTimeoutOrNull(5000) {
                     val deferred = CompletableDeferred<String>()
                     recognizer.process(inputImage)
-                        .addOnSuccessListener { visionText ->
-                            deferred.complete(visionText.text)
-                        }
-                        .addOnFailureListener {
-                            deferred.complete("")
-                        }
+                        .addOnSuccessListener { visionText -> deferred.complete(visionText.text) }
+                        .addOnFailureListener { deferred.complete("") }
                     deferred.await()
                 } ?: ""
 
@@ -390,17 +404,18 @@ class FloatingWindowService : Service() {
 
                 if (isAuto) {
                     showDialogCard()
-                    tvResult?.text = "\u68c0\u6d4b\u5230\u5c4f\u5e55\u53d8\u5316\uff0c\u52a9\u7406\u5206\u6790\u4e2d..."
+                    tvResult?.text = "检测到屏幕变化，助理分析中..."
                     pbLoading?.visibility = View.VISIBLE
                 }
 
                 val base64Image = withContext(Dispatchers.IO) {
                     val scaled = Bitmap.createScaledBitmap(
                         bitmap,
-                        (bitmap.width * 0.6).toInt(),
-                        (bitmap.height * 0.6).toInt(),
+                        (bitmap.width * 0.6).toInt().coerceAtLeast(1),
+                        (bitmap.height * 0.6).toInt().coerceAtLeast(1),
                         true
                     )
+                    bitmap.recycle()
                     val out = ByteArrayOutputStream()
                     scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
                     val bytes = out.toByteArray()
@@ -409,14 +424,19 @@ class FloatingWindowService : Service() {
                 }
 
                 val promptBuilder = StringBuilder()
-                promptBuilder.append("\u3010\u667a\u80fd\u52a9\u7406\u00b7\u5c4f\u5e55\u7406\u89e3\u4e0e\u5206\u6790\u6307\u5bfc\u3011\n")
+                promptBuilder.append("【智能助理 · 屏幕理解及分析指导】\n")
                 if (recognizedText.isNotBlank()) {
-                    promptBuilder.append("\u3010\u5c4f\u5e55OCR\u6587\u672c\u3011: ").append(recognizedText).append("\n\n")
+                    promptBuilder.append("【屏幕 OCR 文本】: ").append(recognizedText).append("\n\n")
                 }
-                promptBuilder.append("\u8bf7\u4f5c\u4e3a\u6211\u7684\u8d34\u8eab\u667a\u80fd\u52a9\u7406\uff0c\u4ed4\u7ec6\u67e5\u770b\u5f53\u524d\u5c4f\u5e55\u753b\u9762\uff1a\n")
-                promptBuilder.append("1. \u82e5\u753b\u9762\u4e2d\u51fa\u73b0\u975e\u4e2d\u6587\u6216\u5176\u4ed6\u8bed\u8a00\u754c\u9762\uff0c\u8bf7\u7cbe\u51c6\u7ffb\u8bd1\u6838\u5fc3\u6587\u672c\u548c\u529f\u80fd\u6309\u94ae\uff1b\n")
-                promptBuilder.append("2. \u7ed3\u5408\u6211\u7684\u4e0a\u4e0b\u6587\uff0c\u6e05\u6670\u6307\u51fa\u8be5\u754c\u9762\u5728\u8fdb\u884c\u4ec0\u4e48\u64cd\u4f5c\uff0c\u5e76\u7ed9\u51fa\u4e0b\u4e00\u6b65\u7b80\u660e\u5efa\u8bae\u3002")
+                promptBuilder.append("请作为我的贴身智能助理，仔细查看当前屏幕画面：\n")
+                promptBuilder.append("1. 若画面中出现外文界面，精准翻译核心文本和功能按钮；\n")
+                promptBuilder.append("2. 结合上下文清晰指出当前界面操作状态，给出下一步简明建议。")
 
+                apiClient.updateConfig(
+                    newUrl = configManager.serverUrl,
+                    newSessionToken = configManager.sessionToken,
+                    newStaticAuthToken = configManager.authToken
+                )
                 val result = apiClient.askAssistant(
                     prompt = promptBuilder.toString(),
                     imageBase64 = base64Image,
@@ -427,16 +447,15 @@ class FloatingWindowService : Service() {
                 pbLoading?.visibility = View.GONE
                 if (result.isSuccess) {
                     val resp = result.getOrNull()
-                    val reply = resp?.reply ?: resp?.message ?: "(\u65e0\u56de\u590d\u5185\u5bb9)"
-                    tvResult?.text = reply
+                    tvResult?.text = resp?.reply ?: resp?.message ?: "（无回复内容）"
                     ivReplyImage?.visibility = View.GONE
                 } else {
-                    val errorMsg = result.exceptionOrNull()?.message ?: "\u8fde\u63a5\u5931\u8d25"
-                    tvResult?.text = "\u52a9\u7406\u5206\u6790\u5931\u8d25: " + errorMsg
+                    val errMsg = result.exceptionOrNull()?.message ?: "连接失败"
+                    tvResult?.text = "助理分析失败: $errMsg"
                 }
             } catch (e: Exception) {
                 pbLoading?.visibility = View.GONE
-                tvResult?.text = "\u53d1\u751f\u5f02\u5e38: " + (e.message ?: "")
+                tvResult?.text = "发生异常: ${e.message ?: ""}"
             } finally {
                 isAnalyzing = false
             }
@@ -447,10 +466,10 @@ class FloatingWindowService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Eridanus \u60ac\u6d6e\u52a9\u7406\u670d\u52a1",
+                "Eridanus 悬浮助理服务",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "\u4fdd\u6301\u60ac\u6d6e\u7403\u524d\u53f0\u8fd0\u884c\uff0c\u6355\u83b7\u5c4f\u5e55\u5e76\u63d0\u4f9b\u667a\u80fd\u5efa\u8bae"
+                description = "保持悬浮球前台运行，捕获屏幕并提供智能建议"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
@@ -459,9 +478,9 @@ class FloatingWindowService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("${configManager.botName} \u52a9\u7406\u5df2\u8fd0\u884c")
-            .setContentText("\u60ac\u6d6e\u7403\u5df2\u5e38\u9a7b\u5c4f\u5e55\u8fb9\u7f18\uff0c\u70b9\u51fb\u5373\u53ef\u6355\u83b7\u5206\u6790")
-            .setSmallIcon(R.drawable.avatar_round)
+            .setContentTitle("${configManager.botName} 悬浮助理已运行")
+            .setContentText("悬浮球已常驻屏幕边缘，点击即可捕获分析")
+            .setSmallIcon(R.drawable.eridanus_logo)
             .setOngoing(true)
             .build()
     }
@@ -471,10 +490,10 @@ class FloatingWindowService : Service() {
         stopAutoPilotMode()
         serviceScope.cancel()
         floatingBallView?.let {
-            try { windowManager.removeView(it) } catch (e: Exception) {}
+            try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         dialogCardView?.let {
-            try { windowManager.removeView(it) } catch (e: Exception) {}
+            try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         virtualDisplay?.release()
         imageReader?.close()

@@ -1,16 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.EridanusAssistant" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.EridanusAssistant" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryVariant">@color/primary_dark</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/accent_warm</item>
         <item name="android:windowBackground">@color/bg_cream</item>
-        <item name="android:statusBarColor">@color/bg_cream</item>
-        <item name="android:windowLightStatusBar">true</item>
-    </style>
-
-    <style name="ChatImageRoundedCorners">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">12dp</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

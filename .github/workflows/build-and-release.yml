@@ -1,4 +1,4 @@
-name: Build and Release Android APK
+name: Build, Test & Release Android APK
 
 on:
   push:
@@ -7,20 +7,24 @@ on:
       - master
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'Whether to create a GitHub Release (for manual triggers)'
+        description: 'Publish GitHub Release after build succeeds'
         required: false
-        default: 'true'
+        default: true
         type: boolean
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build & Package APK
+  test-and-build:
+    name: Unit Test & Build APK
     runs-on: ubuntu-latest
 
     steps:
@@ -42,47 +46,90 @@ jobs:
         run: |
           VERSION_NAME=$(grep "versionName" app/build.gradle | head -1 | awk -F '"' '{print $2}')
           VERSION_CODE=$(grep "versionCode" app/build.gradle | head -1 | awk '{print $2}')
-          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
-          echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "Extracted App Version: ${VERSION_NAME} (code: ${VERSION_CODE})"
+
+      - name: Run Unit & API Mock Tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Upload Unit Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-v${{ env.VERSION_NAME }}
+          path: app/build/reports/tests/testDebugUnitTest
+          retention-days: 14
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Prepare Artifacts
-        id: prepare_artifacts
+      - name: Prepare Optional Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          TARGET_APK="app/build/outputs/apk/debug/Eridanus-Assistant-v${VERSION_NAME}.apk"
-          cp "$APK_PATH" "$TARGET_APK"
-          echo "TARGET_APK=${TARGET_APK}" >> $GITHUB_ENV
-          echo "Renamed APK to ${TARGET_APK}"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+          fi
 
-      - name: Upload Build Artifact
+      - name: Build Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Package Release Assets & SHA-256 Checksums
+        run: |
+          mkdir -p dist
+          cp "app/build/outputs/apk/debug/app-debug.apk" "dist/Eridanus-Android-v${VERSION_NAME}.apk"
+          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            cp "app/build/outputs/apk/release/app-release.apk" "dist/Eridanus-Android-v${VERSION_NAME}-release.apk"
+          elif [ -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
+            cp "app/build/outputs/apk/release/app-release-unsigned.apk" "dist/Eridanus-Android-v${VERSION_NAME}-release-unsigned.apk"
+          fi
+          (cd dist && sha256sum *.apk > "SHA256SUMS-v${VERSION_NAME}.txt")
+          ls -lh dist/
+          cat "dist/SHA256SUMS-v${VERSION_NAME}.txt"
+
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Eridanus-Assistant-v${{ env.VERSION_NAME }}
-          path: ${{ env.TARGET_APK }}
+          name: Eridanus-Android-v${{ env.VERSION_NAME }}
+          path: dist/*
           retention-days: 30
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: "Eridanus Assistant v${{ env.VERSION_NAME }}"
+          name: "Eridanus Android v${{ env.VERSION_NAME }}"
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.VERSION_NAME) }}
-          files: ${{ env.TARGET_APK }}
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS-v${{ env.VERSION_NAME }}.txt
           draft: false
           prerelease: false
           generate_release_notes: true
           make_latest: true
           body: |
-            ### 📱 Eridanus 助理 Android 客户端
-            - **版本**：v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
-            - **功能亮点**：
-              - 全局屏幕悬浮球与多模态屏幕翻译 / 建议
-              - 实时聊天增量流同步与图片跨设备缓存
-              - 完整共享 QQ 账号上下文与长期记忆
-              - 类似 QQ 的聊天大图手势缩放浏览与一键保存至系统相册
-            - **下载与安装**：下载下方附件 `Eridanus-Assistant-v${{ env.VERSION_NAME }}.apk` 并直接安装至安卓设备。
+            ### 📱 Eridanus Android 移动控制台 v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
+
+            全面基于 Jetpack Compose + Material 3 重构，视觉风格及核心功能基本对齐 **Eridanus WebUI Next**：
+
+            - **统一鉴权及安全防护**：支持 WebUI Next SHA3-256 账号密码登录；若检测到默认凭据 `eridanus` 或服务端返回 `428 DEFAULT_CREDENTIALS_BLOCKED`，自动引导修改账号密码。
+            - **总览仪表盘**：动态协议端状态及实时在线计时、一键轮换人设、2×2 核心指标（累计/今日 Token 消耗、消息收发、功能调用、数据库总量）、CPU/内存/磁盘监控、24 小时双线趋势图、实时日志 SSE 预览。
+            - **WebQQ 移动客户端**：类 QQ NT 会话列表及未读角标、聊天自动滚底、同步协议端云端历史消息、引用回复/撤回、图片上传、Mface 表情面板、群成员查看及实时 SSE 推送。
+            - **CLI 工作台**：移动端管理 Codex / Claude CLI 会话、远程目录浏览、思考深度及权限模式配置、图片附件上传、实时 SSE 流、交互式命令审批及问答回复、Diff 预览、打断任务。
+            - **完整控制台中心**：配置中心（嵌套 YAML 表单编辑含类型校验及注释、源码编辑、跨文件全局搜索、ZIP 导入导出）、模型快切（拉取 `/models`）、人设卡（`.txt` / `.png` 角色卡）、功能及 Skill 开关、Mface 表情工坊、功能测试沙箱、实时及归档日志、数据库可视化 CRUD + SQL 控制台、CoreReply 用户档案、定时任务计划表、QQ 空间管理、系统运维（插件热重载 / 重启 / GitHub 及 GitCode 智能更新）。
+            - **原生安卓特性保留**：全局悬浮球、MediaProjection 屏幕感知 + ML Kit 离线中英日韩 OCR、主人对话（共享 QQ 长期记忆）、类 QQ 双指缩放原图查看器及无损保存相册。
+
+            #### 📦 下载说明
+            - 普通用户请直接下载安装 **`Eridanus-Android-v${{ env.VERSION_NAME }}.apk`**（自带调试签名，可直接安装覆盖）。
+            - 校验文件见 `SHA256SUMS-v${{ env.VERSION_NAME }}.txt`。
