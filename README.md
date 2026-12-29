@@ -79,6 +79,9 @@ Windows PowerShell：
 
 ## 更新日志
 
+### v2.0.1 (VersionCode: 11)
+- 更换应用桌面图标（支持 Android 8+ 自适应图标及 Android 13+ 单色主题图标）、登录页徽标、总览顶栏、全局悬浮球及状态栏通知小图标，全面统一为文档站同款星翼（Starwing）小 Logo。
+
 ### v2.0.0 (VersionCode: 10)
 - 全面迁移至 **Jetpack Compose + Material 3** 单 Activity 架构，采用对齐 WebUI Next 的黑白极简 Ink/Paper 双主题设计。
 - 完整接入 WebUI Next 全部控制台模块：总览仪表盘、WebQQ、CLI 工作台、配置中心、模型快切、人设卡、功能/Skill 开关、Mface 工坊、测试沙箱、实时日志、数据库可视化 CRUD、CoreReply 用户管理、定时任务、QQ 空间、系统运维。

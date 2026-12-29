@@ -100,7 +100,7 @@ fun LoginScreen(session: AppSession) {
             verticalArrangement = Arrangement.Center
         ) {
             Image(
-                painter = painterResource(id = R.drawable.eridanus_logo),
+                painter = painterResource(id = R.drawable.eridanus_starwing_badge),
                 contentDescription = "Eridanus",
                 modifier = Modifier
                     .size(72.dp)

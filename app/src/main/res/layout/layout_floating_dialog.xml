@@ -17,9 +17,9 @@
         android:layout_marginBottom="12dp">
 
         <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:src="@drawable/eridanus_logo"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:src="@drawable/eridanus_starwing_light"
             android:layout_marginEnd="10dp" />
 
         <TextView

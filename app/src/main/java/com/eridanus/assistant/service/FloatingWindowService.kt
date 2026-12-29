@@ -480,7 +480,7 @@ class FloatingWindowService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${configManager.botName} 悬浮助理已运行")
             .setContentText("悬浮球已常驻屏幕边缘，点击即可捕获分析")
-            .setSmallIcon(R.drawable.eridanus_logo)
+            .setSmallIcon(R.drawable.ic_notification_starwing)
             .setOngoing(true)
             .build()
     }

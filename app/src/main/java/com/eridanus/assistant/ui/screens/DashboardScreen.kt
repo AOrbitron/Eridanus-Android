@@ -1,6 +1,7 @@
 package com.eridanus.assistant.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,11 +46,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eridanus.assistant.R
 import com.eridanus.assistant.net.DbOverviewResponse
 import com.eridanus.assistant.net.HourlyStat
 import com.eridanus.assistant.net.LogEntry
@@ -203,16 +206,29 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("总览", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                    Text(
-                        text = "${session.accountName} · ${session.config.serverUrl}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Image(
+                        painter = painterResource(
+                            id = if (c.isDark) R.drawable.eridanus_starwing_dark else R.drawable.eridanus_starwing_light
+                        ),
+                        contentDescription = "Eridanus",
+                        modifier = Modifier.size(28.dp)
                     )
+                    Column {
+                        Text("总览", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.ink)
+                        Text(
+                            text = "${session.accountName} · ${session.config.serverUrl}",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = c.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {
