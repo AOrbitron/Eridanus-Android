@@ -2,12 +2,14 @@ package com.eridanus.assistant.ui.components
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import coil.ImageLoader
 import com.eridanus.assistant.data.ConfigManager
 import com.eridanus.assistant.net.ApiException
 import com.eridanus.assistant.net.EridanusApiClient
+import com.eridanus.assistant.net.ProtocolInfo
 
 /**
  * Unified runtime state shared across all Compose screens and Activity permission bridges.
@@ -34,6 +36,50 @@ class AppSession(
     var floatingRunning by mutableStateOf(config.isFloatingRunning)
     var lightboxPayload by mutableStateOf<LightboxPayload?>(null)
     var snackbarMessage by mutableStateOf<String?>(null)
+
+    /** Live Bot identity & protocol state synced from /api/protocol/info */
+    var protocolInfo by mutableStateOf<ProtocolInfo?>(null)
+    var botUin by mutableStateOf(config.botUin)
+    var botNickname by mutableStateOf(config.botNickname)
+
+    /** Unread badge total for WebQQ tab & full-screen chat bar toggle */
+    var webqqUnreadTotal by mutableIntStateOf(0)
+    var hideBottomBar by mutableStateOf(false)
+
+    val botAvatarUrl: String?
+        get() = botUin.trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?.let { "https://q1.qlogo.cn/g?b=qq&nk=$it&s=640" }
+
+    val masterAvatarUrl: String?
+        get() = config.bindQqId.takeIf { it > 0L }
+            ?.let { "https://q1.qlogo.cn/g?b=qq&nk=$it&s=640" }
+
+    val displayBotName: String
+        get() = botNickname.takeIf { it.isNotBlank() } ?: config.botName
+
+    fun updateProtocolInfo(info: ProtocolInfo) {
+        protocolInfo = info
+        val uin = info.uin.trim()
+        if (uin.isNotEmpty() && uin != "0") {
+            botUin = uin
+            config.botUin = uin
+        }
+        val nick = info.nickname.trim()
+        if (nick.isNotEmpty()) {
+            botNickname = nick
+            config.botNickname = nick
+        }
+    }
+
+    suspend fun refreshBotIdentity() {
+        if (!authenticated) return
+        api.getProtocolInfo().onSuccess { updateProtocolInfo(it) }
+        if (config.bindQqId <= 0L) {
+            api.checkStatus().getOrNull()?.defaultQqId?.let { qq ->
+                if (qq > 0L) config.bindQqId = qq
+            }
+        }
+    }
 
     fun syncClientFromConfig() {
         api.updateConfig(
@@ -80,12 +126,7 @@ class AppSession(
                 mustChangePassword = profile.mustChangePassword
                 config.mustChangePassword = mustChangePassword
                 authenticated = true
-                // Best-effort sync default master QQ if not set yet
-                if (config.bindQqId <= 0L) {
-                    api.checkStatus().getOrNull()?.defaultQqId?.let { qq ->
-                        if (qq > 0L) config.bindQqId = qq
-                    }
-                }
+                refreshBotIdentity()
             } else {
                 authenticated = false
             }
@@ -149,5 +190,7 @@ class AppSession(
         syncClientFromConfig()
         authenticated = false
         mustChangePassword = false
+        hideBottomBar = false
+        webqqUnreadTotal = 0
     }
 }

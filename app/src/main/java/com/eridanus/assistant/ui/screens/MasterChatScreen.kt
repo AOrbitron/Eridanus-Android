@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,10 +53,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,6 +211,7 @@ fun MasterChatScreen(session: AppSession) {
 
     // Initial history load + 1.5s incremental polling
     LaunchedEffect(Unit) {
+        launch { session.refreshBotIdentity() }
         session.api.getChatHistory(limit = 50).onSuccess { hist ->
             val list = mutableListOf<ChatMessage>()
             for (item in hist) {
@@ -243,7 +247,7 @@ fun MasterChatScreen(session: AppSession) {
             }
             messages = if (list.isNotEmpty()) list else listOf(
                 ChatMessage(
-                    text = "已连接到 ${session.config.botName} 主人对话通道，共享 QQ 记忆上下文。支持发图、多段自然打字、点击图片缩放保存。",
+                    text = "已连接到 ${session.displayBotName} 主人对话通道，共享 QQ 记忆上下文。支持发图、多段自然打字、点击图片缩放保存。",
                     isFromUser = false
                 )
             )
@@ -335,24 +339,52 @@ fun MasterChatScreen(session: AppSession) {
             .background(c.bg)
             .imePadding()
     ) {
-        // Header
-        Surface(color = c.card, shadowElevation = 1.dp) {
+        // Header (Mobile QQ style with real Bot QQ avatar & online dot)
+        val botName = session.displayBotName
+        val botAvatar = session.botAvatarUrl
+        val protoConnected = session.protocolInfo?.connected == true
+        Surface(color = c.qqPanel, shadowElevation = 1.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Image(
-                        painter = painterResource(R.drawable.eridanus_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp).clip(CircleShape)
-                    )
+                    Box(modifier = Modifier.size(38.dp)) {
+                        AsyncImage(
+                            model = botAvatar ?: R.drawable.eridanus_starwing_badge,
+                            imageLoader = session.imageLoader,
+                            placeholder = painterResource(R.drawable.eridanus_starwing_badge),
+                            error = painterResource(R.drawable.eridanus_starwing_badge),
+                            fallback = painterResource(R.drawable.eridanus_starwing_badge),
+                            contentDescription = botName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(c.tile)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .align(Alignment.BottomEnd)
+                                .clip(CircleShape)
+                                .background(c.qqPanel)
+                                .padding(1.5.dp)
+                                .clip(CircleShape)
+                                .background(if (protoConnected) c.ok else c.muted)
+                        )
+                    }
                     Column {
-                        Text(session.config.botName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                        Text("主人对话 · QQ 上下文互通", fontSize = 11.sp, color = c.muted)
+                        Text(botName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.ink)
+                        val sub = buildString {
+                            if (protoConnected) append("在线") else append("已连接")
+                            if (session.botUin.isNotBlank()) append(" · QQ ${session.botUin}")
+                            else append(" · QQ 上下文互通")
+                        }
+                        Text(sub, fontSize = 11.sp, color = c.qqMuted)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,14 +411,16 @@ fun MasterChatScreen(session: AppSession) {
         // Message stream
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth().background(c.qqBg),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(messages, key = { it.id }) { msg ->
                 MasterChatBubble(
                     msg = msg,
-                    botName = session.config.botName,
+                    botName = botName,
+                    botAvatarUrl = botAvatar,
+                    masterAvatarUrl = session.masterAvatarUrl,
                     session = session
                 )
             }
@@ -397,7 +431,7 @@ fun MasterChatScreen(session: AppSession) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(c.card)
+                    .background(c.qqPanel)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -429,8 +463,8 @@ fun MasterChatScreen(session: AppSession) {
             }
         }
 
-        // Composer
-        Surface(color = c.card, shadowElevation = 4.dp) {
+        // Mobile QQ style compact composer
+        Surface(color = c.qqPanel, shadowElevation = 2.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,38 +472,64 @@ fun MasterChatScreen(session: AppSession) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                IconButton(onClick = { pickImageLauncher.launch("image/*") }) {
-                    Icon(Icons.Default.Image, contentDescription = "选图", tint = c.ink)
+                IconButton(
+                    onClick = { pickImageLauncher.launch("image/*") },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Default.Image, contentDescription = "选图", tint = c.ink, modifier = Modifier.size(22.dp))
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (atBot) c.solid else c.tile)
+                        .background(if (atBot) c.qqSelf else c.tile)
                         .clickable {
                             atBot = !atBot
                             session.config.atBotDefault = atBot
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "@",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (atBot) c.solidFg else c.muted
+                        color = if (atBot) Color.White else c.muted
                     )
                 }
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text("发送消息或指令…", fontSize = 13.sp) },
-                    maxLines = 4,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    enabled = !sending && (draft.isNotBlank() || selectedImageB64 != null),
-                    onClick = { sendNow() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(c.tile)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Icon(Icons.Default.Send, contentDescription = "发送", tint = if (!sending) c.ink else c.muted)
+                    if (draft.isEmpty()) {
+                        Text("发消息给 $botName…", fontSize = 14.sp, color = c.qqMuted)
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        maxLines = 4,
+                        textStyle = TextStyle(color = c.ink, fontSize = 14.sp),
+                        cursorBrush = SolidColor(c.qqSelf),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                val canSend = !sending && (draft.isNotBlank() || selectedImageB64 != null)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (canSend) c.qqSelf else c.tile)
+                        .clickable(enabled = canSend) { sendNow() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (sending) "…" else "发送",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (canSend) Color.White else c.qqMuted
+                    )
                 }
             }
         }
@@ -480,38 +540,53 @@ fun MasterChatScreen(session: AppSession) {
 private fun MasterChatBubble(
     msg: ChatMessage,
     botName: String,
+    botAvatarUrl: String?,
+    masterAvatarUrl: String?,
     session: AppSession
 ) {
     val c = EridanusColorsCurrent
+    val bubbleShape = if (msg.isFromUser) {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+    } else {
+        RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (msg.isFromUser) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
     ) {
         if (!msg.isFromUser) {
-            Image(
-                painter = painterResource(R.drawable.eridanus_logo),
-                contentDescription = null,
-                modifier = Modifier.size(32.dp).clip(CircleShape)
+            AsyncImage(
+                model = botAvatarUrl ?: R.drawable.eridanus_starwing_badge,
+                imageLoader = session.imageLoader,
+                placeholder = painterResource(R.drawable.eridanus_starwing_badge),
+                error = painterResource(R.drawable.eridanus_starwing_badge),
+                fallback = painterResource(R.drawable.eridanus_starwing_badge),
+                contentDescription = botName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(c.tile)
             )
             Spacer(Modifier.width(8.dp))
         }
 
         Column(
             horizontalAlignment = if (msg.isFromUser) Alignment.End else Alignment.Start,
-            modifier = Modifier.widthIn(max = 280.dp)
+            modifier = Modifier.widthIn(max = 264.dp)
         ) {
             if (!msg.isFromUser) {
-                Text(botName, fontSize = 11.sp, color = c.muted, modifier = Modifier.padding(bottom = 3.dp))
+                Text(botName, fontSize = 11.sp, color = c.qqMuted, modifier = Modifier.padding(bottom = 3.dp, start = 2.dp))
             }
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (msg.isFromUser) c.solid else c.card)
+                    .clip(bubbleShape)
+                    .background(if (msg.isFromUser) c.qqSelf else c.qqBubble)
                     .border(
-                        width = if (msg.isFromUser) 0.dp else 1.dp,
-                        color = if (msg.isFromUser) Color.Transparent else c.border,
-                        shape = RoundedCornerShape(16.dp)
+                        width = if (msg.isFromUser) 0.dp else 0.5.dp,
+                        color = if (msg.isFromUser) Color.Transparent else c.qqBorder,
+                        shape = bubbleShape
                     )
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -519,9 +594,9 @@ private fun MasterChatBubble(
                 if (msg.text.isNotBlank()) {
                     Text(
                         text = msg.text,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = if (msg.isFromUser) c.solidFg else c.ink
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        color = if (msg.isFromUser) Color.White else c.ink
                     )
                 }
                 if (!msg.localImageBitmap.isNullOrBlank()) {
@@ -559,6 +634,20 @@ private fun MasterChatBubble(
                     )
                 }
             }
+        }
+
+        if (msg.isFromUser && !masterAvatarUrl.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            AsyncImage(
+                model = masterAvatarUrl,
+                imageLoader = session.imageLoader,
+                contentDescription = "主人头像",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(c.tile)
+            )
         }
     }
 }

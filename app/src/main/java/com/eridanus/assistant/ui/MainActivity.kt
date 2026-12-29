@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,10 +25,14 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,7 +43,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -218,6 +225,12 @@ private fun EridanusRootApp(session: AppSession) {
         session.verifyExistingSession()
     }
 
+    LaunchedEffect(session.authenticated) {
+        if (session.authenticated) {
+            session.refreshBotIdentity()
+        }
+    }
+
     LaunchedEffect(session.snackbarMessage) {
         val msg = session.snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -249,7 +262,7 @@ private fun EridanusRootApp(session: AppSession) {
                 val navController = rememberNavController()
                 val backStack by navController.currentBackStackEntryAsState()
                 val currentRoute = backStack?.destination?.route ?: "dashboard"
-                val showBottomBar = PRIMARY_TABS.any { it.route == currentRoute }
+                val showBottomBar = PRIMARY_TABS.any { it.route == currentRoute } && !session.hideBottomBar
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -257,22 +270,59 @@ private fun EridanusRootApp(session: AppSession) {
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (showBottomBar) {
-                            NavigationBar(containerColor = c.card) {
-                                PRIMARY_TABS.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = currentRoute == tab.route,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
+                            Column {
+                                HorizontalDivider(color = c.border, thickness = 0.5.dp)
+                                NavigationBar(
+                                    containerColor = c.card,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    PRIMARY_TABS.forEach { tab ->
+                                        val isWebQQ = tab.route == "webqq"
+                                        val activeAccent = if (isWebQQ) c.qqSelf else c.ink
+                                        val activeBg = if (isWebQQ) c.qqBlueSoft else c.tile
+                                        NavigationBarItem(
+                                            selected = currentRoute == tab.route,
+                                            onClick = {
+                                                session.hideBottomBar = false
+                                                navController.navigate(tab.route) {
+                                                    popUpTo(navController.graph.findStartDestination().id) {
+                                                        saveState = true
+                                                    }
+                                                    launchSingleTop = true
+                                                    restoreState = true
                                                 }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                        label = { Text(tab.label, fontSize = 11.sp) }
-                                    )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = activeAccent,
+                                                selectedTextColor = activeAccent,
+                                                indicatorColor = activeBg,
+                                                unselectedIconColor = c.muted,
+                                                unselectedTextColor = c.muted
+                                            ),
+                                            icon = {
+                                                if (isWebQQ && session.webqqUnreadTotal > 0) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(
+                                                                containerColor = Color(0xFFFF4D4F),
+                                                                contentColor = Color.White
+                                                            ) {
+                                                                Text(
+                                                                    if (session.webqqUnreadTotal > 99) "99+" else "${session.webqqUnreadTotal}",
+                                                                    fontSize = 9.sp
+                                                                )
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(tab.icon, contentDescription = tab.label)
+                                                    }
+                                                } else {
+                                                    Icon(tab.icon, contentDescription = tab.label)
+                                                }
+                                            },
+                                            label = { Text(tab.label, fontSize = 11.sp) }
+                                        )
+                                    }
                                 }
                             }
                         }

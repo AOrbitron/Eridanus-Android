@@ -54,11 +54,27 @@ object Formatters {
         val target = Date(millis)
         val now = Date()
         val dayFmt = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
-        return if (dayFmt.format(target) == dayFmt.format(now)) {
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(target)
-        } else {
-            SimpleDateFormat("MM/dd", Locale.getDefault()).format(target)
+        if (dayFmt.format(target) == dayFmt.format(now)) {
+            return SimpleDateFormat("HH:mm", Locale.getDefault()).format(target)
         }
+        val yesterday = Date(now.time - 86_400_000L)
+        if (dayFmt.format(target) == dayFmt.format(yesterday)) {
+            return "昨天"
+        }
+        return SimpleDateFormat("MM/dd", Locale.getDefault()).format(target)
+    }
+
+    fun formatChatDividerTime(epochSec: Long): String {
+        if (epochSec <= 0L) return ""
+        val millis = if (epochSec > 10_000_000_000L) epochSec else epochSec * 1000L
+        val target = Date(millis)
+        val now = Date()
+        val dayFmt = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+        val hm = SimpleDateFormat("HH:mm", Locale.getDefault()).format(target)
+        if (dayFmt.format(target) == dayFmt.format(now)) return hm
+        val yesterday = Date(now.time - 86_400_000L)
+        if (dayFmt.format(target) == dayFmt.format(yesterday)) return "昨天 $hm"
+        return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(target)
     }
 
     fun formatDateTime(epochSec: Long): String {

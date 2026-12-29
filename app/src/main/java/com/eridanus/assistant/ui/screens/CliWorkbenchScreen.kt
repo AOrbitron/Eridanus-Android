@@ -68,6 +68,7 @@ import com.eridanus.assistant.net.CliMessageItem
 import com.eridanus.assistant.net.CliPendingInteraction
 import com.eridanus.assistant.net.CliSessionSummary
 import com.eridanus.assistant.net.CliStatusResponse
+import com.eridanus.assistant.net.EridanusGson
 import com.eridanus.assistant.ui.components.AppSession
 import com.eridanus.assistant.ui.theme.EmptyPlaceholder
 import com.eridanus.assistant.ui.theme.EridanusCard
@@ -88,7 +89,7 @@ fun CliWorkbenchScreen(session: AppSession) {
     val c = EridanusColorsCurrent
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val gson = remember { Gson() }
+    val gson = remember { EridanusGson.instance }
     val listState = rememberLazyListState()
 
     var status by remember { mutableStateOf<CliStatusResponse?>(null) }

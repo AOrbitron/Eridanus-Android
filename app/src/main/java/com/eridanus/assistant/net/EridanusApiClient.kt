@@ -42,7 +42,7 @@ class EridanusApiClient(
     @Volatile
     private var staticAuthToken: String = staticAuthToken.trim()
 
-    private val gson = Gson()
+    private val gson = EridanusGson.instance
     private val jsonMediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
 
     val okHttpClient: OkHttpClient = buildHttpClient(readTimeoutSec = 70L, allowInsecureSsl = allowInsecureSsl)

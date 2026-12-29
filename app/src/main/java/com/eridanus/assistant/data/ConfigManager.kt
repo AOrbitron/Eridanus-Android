@@ -43,6 +43,16 @@ class ConfigManager(context: Context) {
         get() = prefs.getString("bot_name", "Eridanus") ?: "Eridanus"
         set(value) = prefs.edit().putString("bot_name", if (value.isBlank()) "Eridanus" else value.trim()).apply()
 
+    /** Real bot QQ UIN synced from /api/protocol/info */
+    var botUin: String
+        get() = prefs.getString("bot_uin", "") ?: ""
+        set(value) = prefs.edit().putString("bot_uin", value.trim()).apply()
+
+    /** Real bot QQ nickname synced from /api/protocol/info */
+    var botNickname: String
+        get() = prefs.getString("bot_nickname", "") ?: ""
+        set(value) = prefs.edit().putString("bot_nickname", value.trim()).apply()
+
     var atBotDefault: Boolean
         get() = prefs.getBoolean("at_bot_default", true)
         set(value) = prefs.edit().putBoolean("at_bot_default", value).apply()

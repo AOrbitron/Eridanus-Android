@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eridanus.assistant.R
+import com.eridanus.assistant.net.EridanusGson
 import com.eridanus.assistant.net.DbOverviewResponse
 import com.eridanus.assistant.net.HourlyStat
 import com.eridanus.assistant.net.LogEntry
@@ -84,7 +85,7 @@ fun DashboardScreen(
 ) {
     val c = EridanusColorsCurrent
     val scope = rememberCoroutineScope()
-    val gson = remember { Gson() }
+    val gson = remember { EridanusGson.instance }
 
     var proto by remember { mutableStateOf<ProtocolInfo?>(null) }
     var protoSyncedAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -107,6 +108,7 @@ fun DashboardScreen(
                 async {
                     session.api.getProtocolInfo(forceRefresh).onSuccess {
                         proto = it
+                        session.updateProtocolInfo(it)
                         protoSyncedAtMs = System.currentTimeMillis()
                     }
                 },

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eridanus.assistant.net.EridanusGson
 import com.eridanus.assistant.net.CoreUserItem
 import com.eridanus.assistant.net.DbOverviewResponse
 import com.eridanus.assistant.net.DbRowsResponse
@@ -85,7 +86,7 @@ fun LogsScreen(
 ) {
     val c = EridanusColorsCurrent
     val scope = rememberCoroutineScope()
-    val gson = remember { Gson() }
+    val gson = remember { EridanusGson.instance }
 
     var tab by remember { mutableStateOf("live") } // live | archive
     var logs by remember { mutableStateOf<List<LogEntry>>(emptyList()) }

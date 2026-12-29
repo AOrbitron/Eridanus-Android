@@ -305,4 +305,42 @@ class EridanusApiClientTest {
         assertEquals(1, users.total)
         assertEquals(999, users.data[0].permission)
     }
+
+    @Test
+    fun lenientGsonParsesPythonFloatTimestampsWithoutNumberFormatException() = runTest {
+        client.updateConfig(client.getServerBaseUrl(), newSessionToken = "sess_5")
+        server.enqueue(
+            MockResponse().setBody(
+                """{
+                    "groups":[
+                        {"peer_type":"group","peer_id":"219999181","name":"测试群","unread":3,"last_message":"hi","last_timestamp":1798570773.326877}
+                    ],
+                    "friends":[
+                        {"peer_type":"private","peer_id":"302827812","name":"好友","unread":1,"last_message":"hey","last_timestamp":"1798570800.91"}
+                    ]
+                }"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"messages":[{"id":"m1","message_id":"100","sender_id":"302827812","sender_name":"A","raw_text":"hello","is_self":false,"timestamp":1798570773.987}]}"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"connected":true,"uin":"3552663628","nickname":"yucca","connected_seconds":3665.82}"""
+            )
+        )
+
+        val convs = client.getWebQQConversations().getOrThrow()
+        assertEquals(1798570773L, convs.groups[0].lastTimestamp)
+        assertEquals(1798570800L, convs.friends[0].lastTimestamp)
+
+        val msgs = client.getWebQQMessages("group", "219999181").getOrThrow()
+        assertEquals(1798570773L, msgs.messages[0].timestamp)
+
+        val proto = client.getProtocolInfo().getOrThrow()
+        assertEquals(3665L, proto.connectedSeconds)
+        assertEquals("3552663628", proto.uin)
+    }
 }
