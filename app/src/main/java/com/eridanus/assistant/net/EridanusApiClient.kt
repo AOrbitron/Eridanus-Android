@@ -311,11 +311,16 @@ class EridanusApiClient(
     suspend fun checkStatus(): Result<AndroidStatusResponse> =
         executeJson("/api/android/status", "GET", clazz = AndroidStatusResponse::class.java)
 
-    suspend fun getChatHistory(limit: Int = 50, sinceId: Long? = null): Result<List<AndroidHistoryItem>> {
+    suspend fun getChatHistory(
+        limit: Int = 50,
+        sinceId: Long? = null,
+        chatMode: String = "private"
+    ): Result<List<AndroidHistoryItem>> {
+        val modeParam = encodeParam(chatMode)
         val query = if (sinceId != null && sinceId > 0) {
-            "/api/android/history?since_id=$sinceId&limit=$limit"
+            "/api/android/history?since_id=$sinceId&limit=$limit&chat_mode=$modeParam"
         } else {
-            "/api/android/history?limit=$limit"
+            "/api/android/history?limit=$limit&chat_mode=$modeParam"
         }
         return executeJson(query, "GET", clazz = AndroidHistoryResponse::class.java)
             .map { it.messages ?: emptyList() }
@@ -325,13 +330,16 @@ class EridanusApiClient(
         prompt: String,
         imageBase64: String? = null,
         bindQqId: Long = 0L,
-        atBot: Boolean = true,
+        atBot: Boolean = false,
+        chatMode: String = "private",
         timeoutSeconds: Int = 60
     ): Result<AskResponse> {
+        val normalizedMode = if (chatMode == "group") "group" else "private"
         val payload = mutableMapOf<String, Any>(
             "text" to prompt,
             "nickname" to "主人",
-            "at_bot" to atBot,
+            "chat_mode" to normalizedMode,
+            "at_bot" to (normalizedMode == "group" && atBot),
             "timeout" to timeoutSeconds
         )
         if (bindQqId > 0L) payload["user_id"] = bindQqId

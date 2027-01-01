@@ -86,7 +86,6 @@ fun MasterChatScreen(session: AppSession) {
 
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
-    var atBot by remember { mutableStateOf(session.config.atBotDefault) }
     var sending by remember { mutableStateOf(false) }
 
     var selectedImageB64 by remember { mutableStateOf<String?>(null) }
@@ -247,7 +246,7 @@ fun MasterChatScreen(session: AppSession) {
             }
             messages = if (list.isNotEmpty()) list else listOf(
                 ChatMessage(
-                    text = "已连接到 ${session.displayBotName} 主人对话通道，共享 QQ 记忆上下文。支持发图、多段自然打字、点击图片缩放保存。",
+                    text = "已连接到 ${session.displayBotName} 私聊通道，与 QQ 私聊共享 RAG 记忆上下文。支持发图、多段自然打字、点击图片缩放保存。",
                     isFromUser = false
                 )
             )
@@ -289,7 +288,8 @@ fun MasterChatScreen(session: AppSession) {
                 prompt = text,
                 imageBase64 = imgB64,
                 bindQqId = session.config.bindQqId,
-                atBot = atBot
+                atBot = false,
+                chatMode = "private"
             )
             val activePid = placeholderId
             if (res.isSuccess) {
@@ -381,8 +381,8 @@ fun MasterChatScreen(session: AppSession) {
                         Text(botName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.ink)
                         val sub = buildString {
                             if (protoConnected) append("在线") else append("已连接")
-                            if (session.botUin.isNotBlank()) append(" · QQ ${session.botUin}")
-                            else append(" · QQ 上下文互通")
+                            append(" · 私聊记忆互通")
+                            if (session.botUin.isNotBlank()) append(" · ${session.botUin}")
                         }
                         Text(sub, fontSize = 11.sp, color = c.qqMuted)
                     }
@@ -477,23 +477,6 @@ fun MasterChatScreen(session: AppSession) {
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.Default.Image, contentDescription = "选图", tint = c.ink, modifier = Modifier.size(22.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (atBot) c.qqSelf else c.tile)
-                        .clickable {
-                            atBot = !atBot
-                            session.config.atBotDefault = atBot
-                        }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "@",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (atBot) Color.White else c.muted
-                    )
                 }
                 Box(
                     modifier = Modifier

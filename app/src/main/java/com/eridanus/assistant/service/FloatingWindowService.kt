@@ -441,7 +441,8 @@ class FloatingWindowService : Service() {
                     prompt = promptBuilder.toString(),
                     imageBase64 = base64Image,
                     bindQqId = configManager.bindQqId,
-                    atBot = true
+                    atBot = false,
+                    chatMode = "private"
                 )
 
                 pbLoading?.visibility = View.GONE

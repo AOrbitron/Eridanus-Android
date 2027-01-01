@@ -54,7 +54,7 @@ class ConfigManager(context: Context) {
         set(value) = prefs.edit().putString("bot_nickname", value.trim()).apply()
 
     var atBotDefault: Boolean
-        get() = prefs.getBoolean("at_bot_default", true)
+        get() = prefs.getBoolean("at_bot_default", false)
         set(value) = prefs.edit().putBoolean("at_bot_default", value).apply()
 
     var isFloatingRunning: Boolean

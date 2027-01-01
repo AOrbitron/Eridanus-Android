@@ -133,14 +133,17 @@ class EridanusApiClientTest {
         assertFalse(hist[0].isUser)
         assertEquals("你好||世界", hist[0].text)
 
-        val ask = client.askAssistant(prompt = "测试", bindQqId = 88888L, atBot = true).getOrThrow()
+        val ask = client.askAssistant(prompt = "测试", bindQqId = 88888L).getOrThrow()
         assertEquals("收到啦", ask.reply)
 
         assertEquals("/api/android/status", server.takeRequest().path)
-        assertEquals("/api/android/history?since_id=100&limit=30", server.takeRequest().path)
+        assertEquals("/api/android/history?since_id=100&limit=30&chat_mode=private", server.takeRequest().path)
         val askReq = server.takeRequest()
         assertEquals("/api/android/ask", askReq.path)
-        assertTrue(askReq.body.readUtf8().contains("88888"))
+        val askBody = askReq.body.readUtf8()
+        assertTrue(askBody.contains("88888"))
+        assertTrue(askBody.contains("\"chat_mode\":\"private\""))
+        assertTrue(askBody.contains("\"at_bot\":false"))
     }
 
     @Test
